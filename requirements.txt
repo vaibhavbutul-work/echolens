@@ -12,4 +12,5 @@ soundfile
 tqdm
 pyyaml
 transformers
-onnxruntime
+onnxruntimejupyter
+ipykernel
