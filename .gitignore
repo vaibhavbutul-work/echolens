@@ -1,0 +1,30 @@
+# data & features
+data/
+UrbanSound8K/
+ESC-50/
+*.wav
+*.npy
+*.npz
+cache/
+
+# models
+*.pt
+*.pth
+*.ckpt
+*.onnx
+checkpoints/
+
+# tracking & secrets
+wandb/
+.env
+*.key
+
+# python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# OS
+.DS_Store

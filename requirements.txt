@@ -1,0 +1,15 @@
+torch
+torchaudio
+librosa
+numpy
+pandas
+scikit-learn
+matplotlib
+seaborn
+wandb
+gradio
+soundfile
+tqdm
+pyyaml
+transformers
+onnxruntime
