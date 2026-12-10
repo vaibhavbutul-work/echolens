@@ -1,6 +1,5 @@
 # data & features
 /data/
-UrbanSound8K/
 ESC-50/
 *.wav
 *.npy
