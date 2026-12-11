@@ -1,16 +1,21 @@
 """Latency benchmark: end-to-end ms per clip (batch size 1), including preprocessing.
 
-Measures, for each model, two pipelines:
+For each model, two pipelines:
   from_waveform : 5 s waveform already in RAM @32 kHz -> features -> model -> class id
   from_file     : .wav on disk -> decode -> resample -> pad/crop -> features -> model -> class id
-Models: SmallCNN (CPU + GPU, random-init weights: latency does not depend on weight values)
+Models: SmallCNN, PANNs CNN14 (CPU + GPU, random-init weights: latency does not depend on weight values)
         MFCC+SVM (CPU, fitted on all 2000 clips only to get a realistic support-vector count)
 Results are merged into results/latency.json
+
+Usage:
+  python -m src.benchmark_latency                 # all models
+  python -m src.benchmark_latency --only cnn14    # just one (others stay in the json)
 """
 import argparse
 import copy
 import io
 import json
+import os
 import pickle
 import platform
 import time
@@ -25,6 +30,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from src.data.cache_audio import load_cache, SR
+from src.models.cnn14 import build as build_cnn14, count_params as cnn14_params
 from src.models.cnn_small import SmallCNN
 from src.models.mfcc_svm import extract, FEAT
 
@@ -32,6 +38,7 @@ AUDIO_DIR = Path("data/ESC-50/audio")
 OUT = Path("results/latency.json")
 N_SAMPLES = SR * 5
 KPI_MS = 50.0
+MODEL_NAMES = ["cnn_small", "cnn14", "mfcc_svm"]
 
 _resamplers = {}
 
@@ -77,26 +84,23 @@ def bench(fn, inputs, runs=200, warmup=20, sync=None):
     t = np.array(times)
     return {"median_ms": round(float(np.median(t)), 2),
             "p95_ms": round(float(np.percentile(t, 95)), 2),
-            "mean_ms": round(float(t.mean()), 2)}
+            "mean_ms": round(float(t.mean()), 2),
+            "runs": runs}
 
 
-def cnn_pipelines(model, device):
-    front = make_front(device)
+def pipelines(model, device, front=None):
+    """front=None -> the model takes a raw waveform (CNN14 has its own STFT/mel front-end)."""
     use_amp = device == "cuda"
 
     def predict(w_np):
         x = torch.from_numpy(w_np)[None].to(device)           # (1, N), transfer included
-        x = front(x)
+        if front is not None:
+            x = front(x)
         with torch.autocast(device_type=device, dtype=torch.float16, enabled=use_amp):
             out = model(x)
         return int(out.argmax(1).item())
 
-    def from_wave(w_np):
-        return predict(w_np)
-
-    def from_file(path):
-        return predict(read_file(path))
-    return from_wave, from_file
+    return predict, (lambda path: predict(read_file(path)))
 
 
 def model_size_mb(model):
@@ -105,22 +109,43 @@ def model_size_mb(model):
     return buf.tell() / 1e6
 
 
+def bench_torch_model(cpu_model, n_params, front_factory, waves, files, has_gpu, runs, warmup, note):
+    r = {"params_m": round(n_params / 1e6, 3), "size_mb": round(model_size_mb(cpu_model), 2),
+         "note": note}
+    with torch.inference_mode():
+        fw, ff = pipelines(cpu_model, "cpu", front_factory("cpu"))
+        r["cpu"] = {"from_waveform": bench(fw, waves, runs, warmup),
+                    "from_file": bench(ff, files, runs, warmup)}
+        if has_gpu:
+            gpu_model = copy.deepcopy(cpu_model).to("cuda").eval()
+            fw, ff = pipelines(gpu_model, "cuda", front_factory("cuda"))
+            sync = torch.cuda.synchronize
+            r["gpu"] = {"from_waveform": bench(fw, waves, runs, warmup, sync),
+                        "from_file": bench(ff, files, runs, warmup, sync)}
+            del gpu_model
+            torch.cuda.empty_cache()
+    return r
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=200)
+    ap.add_argument("--heavy_runs", type=int, default=60, help="timed runs for CNN14 on CPU (it is slow)")
     ap.add_argument("--warmup", type=int, default=20)
     ap.add_argument("--threads", type=int, default=None, help="torch CPU threads (default: torch default)")
+    ap.add_argument("--only", nargs="+", choices=MODEL_NAMES, default=MODEL_NAMES)
     args = ap.parse_args()
     if args.threads:
         torch.set_num_threads(args.threads)
 
     has_gpu = torch.cuda.is_available()
-    hw = {"cpu": platform.processor(), "logical_cores": __import__("os").cpu_count(),
+    hw = {"cpu": platform.processor(), "logical_cores": os.cpu_count(),
           "torch_threads": torch.get_num_threads(),
           "gpu": torch.cuda.get_device_name(0) if has_gpu else None,
           "torch": torch.__version__, "python": platform.python_version(),
           "os": platform.platform(), "batch_size": 1,
-          "runs": args.runs, "warmup": args.warmup}
+          "runs": args.runs, "warmup": args.warmup,
+          "gpu_precision": "fp16 autocast", "cpu_precision": "fp32"}
     print("hardware:", json.dumps(hw, indent=1))
 
     X, y, fold, classes = load_cache()
@@ -131,44 +156,58 @@ def main():
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     res["_hardware"] = hw
 
-    # ---------------- SmallCNN ----------------
-    torch.manual_seed(0)
-    cpu_model = SmallCNN().eval()
-    n_params = sum(p.numel() for p in cpu_model.parameters())
-    cnn = {"params_m": round(n_params / 1e6, 3), "size_mb": round(model_size_mb(cpu_model), 2),
-           "note": "random-init weights (latency is independent of weight values)"}
+    if "cnn_small" in args.only:
+        print("\nSmallCNN (CPU, GPU) ...")
+        torch.manual_seed(0)
+        m = SmallCNN().eval()
+        n = sum(p.numel() for p in m.parameters())
+        res["cnn_small"] = bench_torch_model(
+            m, n, make_front, waves, files, has_gpu, args.runs, args.warmup,
+            "random-init weights (latency is independent of weight values)")
 
-    with torch.inference_mode():
-        fw, ff = cnn_pipelines(cpu_model, "cpu")
-        print("\nSmallCNN on CPU ...")
-        cnn["cpu"] = {"from_waveform": bench(fw, waves, args.runs, args.warmup),
-                      "from_file": bench(ff, files, args.runs, args.warmup)}
-        if has_gpu:
-            gpu_model = copy.deepcopy(cpu_model).to("cuda").eval()
-            fw, ff = cnn_pipelines(gpu_model, "cuda")
-            print("SmallCNN on GPU ...")
-            cnn["gpu"] = {"from_waveform": bench(fw, waves, args.runs, args.warmup, torch.cuda.synchronize),
-                          "from_file": bench(ff, files, args.runs, args.warmup, torch.cuda.synchronize)}
-    res["cnn_small"] = cnn
+    if "cnn14" in args.only:
+        print("\nCNN14 (CPU is slow, using fewer timed runs there) ...")
+        torch.manual_seed(0)
+        m = build_cnn14(50, pretrained=False).eval()
+        n = cnn14_params(m)
+        r = {"params_m": round(n / 1e6, 3), "size_mb": round(model_size_mb(m), 2),
+             "note": "random-init weights; params exclude the frozen STFT/mel front-end; "
+                     "front-end is inside the timed model"}
+        with torch.inference_mode():
+            fw, ff = pipelines(m, "cpu")
+            print("  CPU ...")
+            r["cpu"] = {"from_waveform": bench(fw, waves, args.heavy_runs, 5),
+                        "from_file": bench(ff, files, args.heavy_runs, 5)}
+            if has_gpu:
+                g = copy.deepcopy(m).to("cuda").eval()
+                fw, ff = pipelines(g, "cuda")
+                print("  GPU ...")
+                sync = torch.cuda.synchronize
+                r["gpu"] = {"from_waveform": bench(fw, waves, args.runs, args.warmup, sync),
+                            "from_file": bench(ff, files, args.runs, args.warmup, sync)}
+                del g
+                torch.cuda.empty_cache()
+        res["cnn14"] = r
+        del m
 
-    # ---------------- MFCC + SVM ----------------
-    print("\nMFCC+SVM on CPU (fitting on all 2000 clips just to size the model) ...")
-    F = np.load(FEAT) if FEAT.exists() else np.stack([extract(w) for w in X])
-    clf = make_pipeline(StandardScaler(), SVC(kernel="rbf", C=10, gamma="scale"))
-    clf.fit(F, y)
+    if "mfcc_svm" in args.only:
+        print("\nMFCC+SVM on CPU (fitting on all 2000 clips just to size the model) ...")
+        F = np.load(FEAT) if FEAT.exists() else np.stack([extract(w) for w in X])
+        clf = make_pipeline(StandardScaler(), SVC(kernel="rbf", C=10, gamma="scale"))
+        clf.fit(F, y)
 
-    def svm_wave(w_np):
-        return int(clf.predict(extract(w_np)[None])[0])
+        def svm_wave(w_np):
+            return int(clf.predict(extract(w_np)[None])[0])
 
-    def svm_file(path):
-        return svm_wave(read_file(path))
+        def svm_file(path):
+            return svm_wave(read_file(path))
 
-    res["mfcc_svm"] = {
-        "params_m": None,
-        "n_support_vectors": int(clf[-1].n_support_.sum()),
-        "size_mb": round(len(pickle.dumps(clf)) / 1e6, 2),
-        "cpu": {"from_waveform": bench(svm_wave, waves, args.runs, args.warmup),
-                "from_file": bench(svm_file, files, args.runs, args.warmup)}}
+        res["mfcc_svm"] = {
+            "params_m": None,
+            "n_support_vectors": int(clf[-1].n_support_.sum()),
+            "size_mb": round(len(pickle.dumps(clf)) / 1e6, 2),
+            "cpu": {"from_waveform": bench(svm_wave, waves, args.runs, args.warmup),
+                    "from_file": bench(svm_file, files, args.runs, args.warmup)}}
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(res, indent=2))
@@ -176,16 +215,22 @@ def main():
 
     # ---------------- summary ----------------
     print(f"\n{'model':<10}{'device':<6}{'pipeline':<15}{'median ms':>10}{'p95 ms':>9}   vs {KPI_MS:.0f} ms")
-    for name in ["cnn_small", "mfcc_svm"]:
-        for dev in ["cpu", "gpu"]:
-            if dev not in res[name]:
+    for name in MODEL_NAMES:
+        if name not in res:
+            continue
+        for dv in ["cpu", "gpu"]:
+            if dv not in res[name]:
                 continue
             for pipe in ["from_waveform", "from_file"]:
-                r = res[name][dev][pipe]
+                r = res[name][dv][pipe]
                 ok = "PASS" if r["median_ms"] <= KPI_MS else "FAIL"
-                print(f"{name:<10}{dev:<6}{pipe:<15}{r['median_ms']:>10.2f}{r['p95_ms']:>9.2f}   {ok}")
-    print(f"\nSmallCNN : {res['cnn_small']['params_m']} M params, {res['cnn_small']['size_mb']} MB")
-    print(f"MFCC+SVM : {res['mfcc_svm']['n_support_vectors']} support vectors, {res['mfcc_svm']['size_mb']} MB")
+                print(f"{name:<10}{dv:<6}{pipe:<15}{r['median_ms']:>10.2f}{r['p95_ms']:>9.2f}   {ok}")
+    for name in MODEL_NAMES:
+        if name in res:
+            r = res[name]
+            extra = (f"{r['params_m']} M params" if r.get("params_m")
+                     else f"{r.get('n_support_vectors')} support vectors")
+            print(f"{name:<10}: {extra}, {r['size_mb']} MB")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,9 @@
     "os": "Windows-11-10.0.26300-SP0",
     "batch_size": 1,
     "runs": 200,
-    "warmup": 20
+    "warmup": 20,
+    "gpu_precision": "fp16 autocast",
+    "cpu_precision": "fp32"
   },
   "cnn_small": {
     "params_m": 1.185,
@@ -17,26 +19,30 @@
     "note": "random-init weights (latency is independent of weight values)",
     "cpu": {
       "from_waveform": {
-        "median_ms": 13.83,
-        "p95_ms": 14.61,
-        "mean_ms": 13.9
+        "median_ms": 14.18,
+        "p95_ms": 15.45,
+        "mean_ms": 14.45,
+        "runs": 200
       },
       "from_file": {
-        "median_ms": 15.91,
-        "p95_ms": 22.0,
-        "mean_ms": 16.79
+        "median_ms": 15.96,
+        "p95_ms": 17.12,
+        "mean_ms": 16.06,
+        "runs": 200
       }
     },
     "gpu": {
       "from_waveform": {
-        "median_ms": 1.55,
-        "p95_ms": 2.09,
-        "mean_ms": 1.7
+        "median_ms": 1.6,
+        "p95_ms": 3.32,
+        "mean_ms": 2.05,
+        "runs": 200
       },
       "from_file": {
-        "median_ms": 3.63,
-        "p95_ms": 5.47,
-        "mean_ms": 4.03
+        "median_ms": 3.85,
+        "p95_ms": 5.55,
+        "mean_ms": 4.39,
+        "runs": 200
       }
     }
   },
@@ -46,14 +52,49 @@
     "size_mb": 4.65,
     "cpu": {
       "from_waveform": {
-        "median_ms": 6.23,
-        "p95_ms": 13.83,
-        "mean_ms": 7.68
+        "median_ms": 5.63,
+        "p95_ms": 11.55,
+        "mean_ms": 6.97,
+        "runs": 200
       },
       "from_file": {
-        "median_ms": 8.99,
-        "p95_ms": 15.05,
-        "mean_ms": 9.75
+        "median_ms": 9.11,
+        "p95_ms": 13.54,
+        "mean_ms": 9.57,
+        "runs": 200
+      }
+    }
+  },
+  "cnn14": {
+    "params_m": 79.776,
+    "size_mb": 323.53,
+    "note": "random-init weights; params exclude the frozen STFT/mel front-end; front-end is inside the timed model",
+    "cpu": {
+      "from_waveform": {
+        "median_ms": 82.35,
+        "p95_ms": 96.11,
+        "mean_ms": 83.96,
+        "runs": 60
+      },
+      "from_file": {
+        "median_ms": 94.85,
+        "p95_ms": 105.49,
+        "mean_ms": 95.65,
+        "runs": 60
+      }
+    },
+    "gpu": {
+      "from_waveform": {
+        "median_ms": 7.6,
+        "p95_ms": 7.98,
+        "mean_ms": 7.66,
+        "runs": 200
+      },
+      "from_file": {
+        "median_ms": 9.98,
+        "p95_ms": 10.81,
+        "mean_ms": 10.12,
+        "runs": 200
       }
     }
   }
