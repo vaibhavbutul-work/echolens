@@ -3,13 +3,13 @@
 For each model, two pipelines:
   from_waveform : 5 s waveform already in RAM @32 kHz -> features -> model -> class id
   from_file     : .wav on disk -> decode -> resample -> pad/crop -> features -> model -> class id
-Models: SmallCNN, PANNs CNN14 (CPU + GPU, random-init weights: latency does not depend on weight values)
+Models: SmallCNN, LightCNN, PANNs CNN14 (CPU + GPU, random-init weights: latency does not depend on weight values)
         MFCC+SVM (CPU, fitted on all 2000 clips only to get a realistic support-vector count)
 Results are merged into results/latency.json
 
 Usage:
-  python -m src.benchmark_latency                 # all models
-  python -m src.benchmark_latency --only cnn14    # just one (others stay in the json)
+  python -m src.benchmark_latency                    # all models
+  python -m src.benchmark_latency --only cnn_light   # just one (others stay in the json)
 """
 import argparse
 import copy
@@ -31,6 +31,7 @@ from sklearn.svm import SVC
 
 from src.data.cache_audio import load_cache, SR
 from src.models.cnn14 import build as build_cnn14, count_params as cnn14_params
+from src.models.cnn_light import LightCNN
 from src.models.cnn_small import SmallCNN
 from src.models.mfcc_svm import extract, FEAT
 
@@ -38,7 +39,7 @@ AUDIO_DIR = Path("data/ESC-50/audio")
 OUT = Path("results/latency.json")
 N_SAMPLES = SR * 5
 KPI_MS = 50.0
-MODEL_NAMES = ["cnn_small", "cnn14", "mfcc_svm"]
+MODEL_NAMES = ["cnn_small", "cnn_light", "cnn14", "mfcc_svm"]
 
 _resamplers = {}
 
@@ -165,6 +166,15 @@ def main():
             m, n, make_front, waves, files, has_gpu, args.runs, args.warmup,
             "random-init weights (latency is independent of weight values)")
 
+    if "cnn_light" in args.only:
+        print("\nLightCNN (CPU, GPU) ...")
+        torch.manual_seed(0)
+        m = LightCNN().eval()
+        n = sum(p.numel() for p in m.parameters())
+        res["cnn_light"] = bench_torch_model(
+            m, n, make_front, waves, files, has_gpu, args.runs, args.warmup,
+            "random-init weights (latency is independent of weight values)")
+
     if "cnn14" in args.only:
         print("\nCNN14 (CPU is slow, using fewer timed runs there) ...")
         torch.manual_seed(0)
@@ -214,7 +224,7 @@ def main():
     print(f"\nsaved {OUT}")
 
     # ---------------- summary ----------------
-    print(f"\n{'model':<10}{'device':<6}{'pipeline':<15}{'median ms':>10}{'p95 ms':>9}   vs {KPI_MS:.0f} ms")
+    print(f"\n{'model':<11}{'device':<8}{'pipeline':<16}{'median ms':>10}{'p95 ms':>9}   vs {KPI_MS:.0f} ms")
     for name in MODEL_NAMES:
         if name not in res:
             continue
@@ -224,13 +234,13 @@ def main():
             for pipe in ["from_waveform", "from_file"]:
                 r = res[name][dv][pipe]
                 ok = "PASS" if r["median_ms"] <= KPI_MS else "FAIL"
-                print(f"{name:<10}{dv:<6}{pipe:<15}{r['median_ms']:>10.2f}{r['p95_ms']:>9.2f}   {ok}")
+                print(f"{name:<11}{dv:<8}{pipe:<16}{r['median_ms']:>10.2f}{r['p95_ms']:>9.2f}   {ok}")
     for name in MODEL_NAMES:
         if name in res:
             r = res[name]
             extra = (f"{r['params_m']} M params" if r.get("params_m")
                      else f"{r.get('n_support_vectors')} support vectors")
-            print(f"{name:<10}: {extra}, {r['size_mb']} MB")
+            print(f"{name:<11}: {extra}, {r['size_mb']} MB")
 
 
 if __name__ == "__main__":
