@@ -163,5 +163,38 @@
         "runs": 200
       }
     }
+  },
+  "clap_linear": {
+    "params_m": 28.191,
+    "size_mb": 112.76,
+    "note": "audio tower + projection only (text tower not needed at inference after prompts are embedded); fp32 on CPU and GPU; random linear head; CLAP feature extractor runs on CPU",
+    "cpu": {
+      "from_waveform": {
+        "median_ms": 126.93,
+        "p95_ms": 132.22,
+        "mean_ms": 126.2,
+        "runs": 30
+      },
+      "from_file": {
+        "median_ms": 138.46,
+        "p95_ms": 145.11,
+        "mean_ms": 137.96,
+        "runs": 30
+      }
+    },
+    "gpu": {
+      "from_waveform": {
+        "median_ms": 40.92,
+        "p95_ms": 56.6,
+        "mean_ms": 43.05,
+        "runs": 100
+      },
+      "from_file": {
+        "median_ms": 43.89,
+        "p95_ms": 54.7,
+        "mean_ms": 45.64,
+        "runs": 100
+      }
+    }
   }
 }
