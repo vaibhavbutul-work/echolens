@@ -19,29 +19,29 @@
     "note": "random-init weights (latency is independent of weight values)",
     "cpu": {
       "from_waveform": {
-        "median_ms": 14.18,
-        "p95_ms": 15.45,
-        "mean_ms": 14.45,
+        "median_ms": 13.94,
+        "p95_ms": 14.71,
+        "mean_ms": 13.98,
         "runs": 200
       },
       "from_file": {
-        "median_ms": 15.96,
-        "p95_ms": 17.12,
-        "mean_ms": 16.06,
+        "median_ms": 15.88,
+        "p95_ms": 16.28,
+        "mean_ms": 15.87,
         "runs": 200
       }
     },
     "gpu": {
       "from_waveform": {
-        "median_ms": 1.6,
-        "p95_ms": 3.32,
-        "mean_ms": 2.05,
+        "median_ms": 1.66,
+        "p95_ms": 1.82,
+        "mean_ms": 1.67,
         "runs": 200
       },
       "from_file": {
-        "median_ms": 3.85,
-        "p95_ms": 5.55,
-        "mean_ms": 4.39,
+        "median_ms": 4.19,
+        "p95_ms": 5.95,
+        "mean_ms": 4.55,
         "runs": 200
       }
     }
@@ -52,15 +52,15 @@
     "size_mb": 4.65,
     "cpu": {
       "from_waveform": {
-        "median_ms": 5.63,
-        "p95_ms": 11.55,
-        "mean_ms": 6.97,
+        "median_ms": 5.02,
+        "p95_ms": 17.3,
+        "mean_ms": 7.75,
         "runs": 200
       },
       "from_file": {
-        "median_ms": 9.11,
-        "p95_ms": 13.54,
-        "mean_ms": 9.57,
+        "median_ms": 7.62,
+        "p95_ms": 20.99,
+        "mean_ms": 10.62,
         "runs": 200
       }
     }
@@ -71,29 +71,62 @@
     "note": "random-init weights; params exclude the frozen STFT/mel front-end; front-end is inside the timed model",
     "cpu": {
       "from_waveform": {
-        "median_ms": 82.35,
-        "p95_ms": 96.11,
-        "mean_ms": 83.96,
+        "median_ms": 69.04,
+        "p95_ms": 72.04,
+        "mean_ms": 69.49,
         "runs": 60
       },
       "from_file": {
-        "median_ms": 94.85,
-        "p95_ms": 105.49,
-        "mean_ms": 95.65,
+        "median_ms": 71.21,
+        "p95_ms": 74.8,
+        "mean_ms": 71.4,
         "runs": 60
       }
     },
     "gpu": {
       "from_waveform": {
-        "median_ms": 7.6,
-        "p95_ms": 7.98,
-        "mean_ms": 7.66,
+        "median_ms": 7.66,
+        "p95_ms": 7.91,
+        "mean_ms": 7.7,
         "runs": 200
       },
       "from_file": {
-        "median_ms": 9.98,
-        "p95_ms": 10.81,
-        "mean_ms": 10.12,
+        "median_ms": 9.84,
+        "p95_ms": 10.36,
+        "mean_ms": 9.88,
+        "runs": 200
+      }
+    }
+  },
+  "cnn_light": {
+    "params_m": 0.289,
+    "size_mb": 1.21,
+    "note": "random-init weights (latency is independent of weight values)",
+    "cpu": {
+      "from_waveform": {
+        "median_ms": 18.31,
+        "p95_ms": 20.44,
+        "mean_ms": 18.62,
+        "runs": 200
+      },
+      "from_file": {
+        "median_ms": 19.93,
+        "p95_ms": 21.23,
+        "mean_ms": 20.12,
+        "runs": 200
+      }
+    },
+    "gpu": {
+      "from_waveform": {
+        "median_ms": 2.16,
+        "p95_ms": 8.05,
+        "mean_ms": 3.11,
+        "runs": 200
+      },
+      "from_file": {
+        "median_ms": 4.12,
+        "p95_ms": 6.51,
+        "mean_ms": 4.57,
         "runs": 200
       }
     }
